@@ -66,8 +66,8 @@ variable "dependency_rpms" {
       sha256 = "c75d5181ba107874f3748451d9648b3922eeab4911a47ee921edac125909e967"
     }
     openshift-clients = {
-      url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/openshift-clients-4.20.0-202611180026.p2.gef515cf.assembly.stream.el9.x86_64.rpm"
-      sha256 = "2b7c0d1c9e5d0cbb7329db05bcdccdf9f53295feb7bb41f23c6d8e438eb4c97e"
+      url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/openshift-clients-4.20.0-202611242127.p2.gef515cf.assembly.stream.el9.x86_64.rpm"
+      sha256 = "04b53b171df5b5788205d4f0d206117325b2046814a3df4b9997fd1eada3b936"
     }
     runc = {
       url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/runc-1.2.9-4.rhaos4.20.el9.x86_64.rpm"
