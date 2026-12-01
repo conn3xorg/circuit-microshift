@@ -176,6 +176,21 @@ circuit "microshift" {
     }
   }
 
+  # The same release moved policy.json to /usr/share/containers, where
+  # this cri-o doesn't look, so every pod sandbox failed to start.
+  step "crio_conf_dir" {
+    directory {
+      path = "/etc/crio/crio.conf.d"
+    }
+  }
+
+  step "crio_policy" {
+    file {
+      path    = "/etc/crio/crio.conf.d/90-conn3x-policy.conf"
+      content = "[crio.image]\nsignature_policy = \"/usr/share/containers/policy.json\"\n"
+    }
+  }
+
   step "crio_dropin_dir" {
     directory {
       path = "/etc/systemd/system/crio.service.d"
@@ -198,8 +213,12 @@ circuit "microshift" {
 
   step "crio_restart" {
     service_action {
-      name     = "crio"
-      triggers = { storage = conn3x_file.microshift__crio_storage[each.key].revision, dropin = conn3x_file.microshift__crio_dropin[each.key].revision }
+      name = "crio"
+      triggers = {
+        storage = conn3x_file.microshift__crio_storage[each.key].revision
+        policy  = conn3x_file.microshift__crio_policy[each.key].revision
+        dropin  = conn3x_file.microshift__crio_dropin[each.key].revision
+      }
     }
   }
 
