@@ -42,10 +42,11 @@ On each host, in order:
 4. Raises `fs.inotify.max_user_watches` and `fs.inotify.max_user_instances`, as MicroShift asks.
 5. Downloads the release's `microshift-rpms-x86_64.tgz` and the five RPMs in `dependency_rpms` to `/var/lib/conn3x-microshift`, checking each against its SHA-256, then unpacks the release.
 6. Installs `microshift` and `microshift-kindnet` from the unpacked release, with the dependency RPMs alongside. It runs again whenever `release` or `dependency_rpms` changes.
-7. If firewalld is running, trusts `10.42.0.0/16` (the pods) and `169.254.169.1` (cluster DNS), and opens 6443/tcp. If it isn't running, leaves the firewall alone.
-8. Writes `config` to `/etc/microshift/config.yaml`.
-9. Starts and enables `microshift`, and restarts it when `config`, `release` or `dependency_rpms` changes.
-10. Waits up to 15 minutes for the node to turn Ready.
+7. Points cri-o at a storage configuration of its own, `/etc/crio/storage.conf`, through a `crio.service` drop-in. The cri-o build MicroShift uses won't start with the `storage.conf` Rocky Linux 10.3 ships, which leaves out `runroot` and `graphroot`, and exits with `runroot must be set`. The file sets podman's own defaults, `/var/lib/containers/storage` and `/run/containers/storage` on `overlay`, so podman's configuration stays as it was.
+8. If firewalld is running, trusts `10.42.0.0/16` (the pods) and `169.254.169.1` (cluster DNS), and opens 6443/tcp. If it isn't running, leaves the firewall alone.
+9. Writes `config` to `/etc/microshift/config.yaml`.
+10. Starts and enables `microshift`, and restarts it when `config`, `release` or `dependency_rpms` changes.
+11. Waits up to 15 minutes for the node to turn Ready.
 
 The pod network is kindnet, not OVN-Kubernetes. No storage driver is installed, so a `PersistentVolumeClaim` stays pending until you add one.
 

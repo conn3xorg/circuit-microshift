@@ -157,6 +157,52 @@ circuit "microshift" {
     }
   }
 
+  # cri-o's storage library needs runroot and graphroot set, and Rocky
+  # Linux 10's /usr/share/containers/storage.conf leaves them to newer
+  # defaults, so cri-o exits with "runroot must be set". cri-o gets a file
+  # of its own with podman's root defaults, which leaves podman alone.
+  step "crio_storage" {
+    file {
+      path    = "/etc/crio/storage.conf"
+      content = <<-EOT
+        [storage]
+        driver = "overlay"
+        runroot = "/run/containers/storage"
+        graphroot = "/var/lib/containers/storage"
+
+        [storage.options.overlay]
+        mountopt = "nodev"
+      EOT
+    }
+  }
+
+  step "crio_dropin_dir" {
+    directory {
+      path = "/etc/systemd/system/crio.service.d"
+    }
+  }
+
+  step "crio_dropin" {
+    file {
+      path    = "/etc/systemd/system/crio.service.d/conn3x-storage.conf"
+      content = "[Service]\nEnvironment=CONTAINERS_STORAGE_CONF=/etc/crio/storage.conf\n"
+    }
+  }
+
+  step "crio_reload" {
+    service_action {
+      action   = "daemon-reload"
+      triggers = { dropin = conn3x_file.microshift__crio_dropin[each.key].revision }
+    }
+  }
+
+  step "crio_restart" {
+    service_action {
+      name     = "crio"
+      triggers = { storage = conn3x_file.microshift__crio_storage[each.key].revision, dropin = conn3x_file.microshift__crio_dropin[each.key].revision }
+    }
+  }
+
   # MicroShift's pods reach the host from 10.42.0.0/16, and its DNS from
   # 169.254.169.1. Only touches firewalld when it's running.
   step "firewalld" {
