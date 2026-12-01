@@ -119,7 +119,7 @@ jobs:
         working-directory: examples/local
         run: |
           tail -n 100 serial.log || true
-          ssh -o UserKnownHostsFile=known_hosts -i id_ed25519 -p 2222 root@127.0.0.1 'journalctl -b --no-pager -u microshift | tail -n 100; KUBECONFIG=/var/lib/microshift/resources/kubeadmin/kubeconfig oc get pods -A' || true
+          ssh -o UserKnownHostsFile=known_hosts -i id_ed25519 -p 2222 root@127.0.0.1 'journalctl -b --no-pager -u microshift -u microshift-etcd.scope | grep -v -e addrConn.createTransport -e memcache.go | tail -n 300; KUBECONFIG=/var/lib/microshift/resources/kubeadmin/kubeconfig oc get pods -A' || true
       - name: Clean up
         if: always()
         working-directory: examples/local
