@@ -86,6 +86,12 @@ variable "dependency_rpms" {
   }
 }
 
+variable "reboot_for_kernel" {
+  type        = bool
+  default     = false
+  description = "Reboot a host that isn't running the kernel kernel-modules-extra is installed for, and carry on. When false, the apply stops there and says which kernel to reboot into."
+}
+
 variable "config" {
   type        = any
   default     = {}

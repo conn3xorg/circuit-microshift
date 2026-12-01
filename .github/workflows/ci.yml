@@ -65,10 +65,21 @@ jobs:
       - name: Start the Rocky Linux 10 VM
         working-directory: examples/local
         run: ./up.sh
-      - name: Apply, then plan again with no changes
+      # The image's kernel is older than the one Rocky's repositories carry
+      # kernel-modules-extra for. Left to the default, the apply stops and
+      # says to reboot; with reboot_for_kernel, it reboots and carries on.
+      - name: Apply without reboot_for_kernel, which stops and says to reboot
         working-directory: examples/local
         run: |
           conn3x init
+          if conn3x apply -auto-approve -no-color -var reboot_for_kernel=false > apply.log 2>&1; then
+            cat apply.log; echo "The apply should have stopped at the kernel." >&2; exit 1
+          fi
+          cat apply.log
+          grep -Eq '^This host runs kernel [0-9].* Reboot into [0-9].*, then apply again' apply.log
+      - name: Apply, then plan again with no changes
+        working-directory: examples/local
+        run: |
           conn3x apply -auto-approve
           conn3x plan -detailed-exitcode
       # An app with a Service and a Route, reached from the runner through

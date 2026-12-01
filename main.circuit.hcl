@@ -27,6 +27,11 @@ locals {
   kubeconfig = "/var/lib/microshift/resources/kubeadmin/kubeconfig"
   packages   = sha256(jsonencode([var.release, var.dependency_rpms]))
 
+  # The newest kernel installed, and the newest kernel-modules-extra the
+  # repositories offer, as uname -r prints a version.
+  newest_kernel = "$(rpm -q --qf '%%{VERSION}-%%{RELEASE}.%%{ARCH}\\n' kernel-core | sort -V | tail -n1)"
+  newest_extra  = "$(dnf -q repoquery --latest-limit=1 --arch=\"$(uname -m)\" --qf '%%{version}-%%{release}.%%{arch}\\n' kernel-modules-extra)"
+
   fw_rules = "--zone=trusted --query-source=10.42.0.0/16 && firewall-cmd %s --zone=trusted --query-source=169.254.169.1 && firewall-cmd %s --zone=public --query-port=6443/tcp"
   fw_check = "firewall-cmd ${format(local.fw_rules, "", "")} && firewall-cmd --permanent ${format(local.fw_rules, "--permanent", "--permanent")}"
 }
@@ -54,10 +59,36 @@ circuit "microshift" {
   }
 
   # Cloud images often ship only kernel-modules-core. kube-proxy needs
-  # xt_conntrack and xt_comment, which are in kernel-modules-extra.
+  # xt_conntrack and xt_comment, which are in kernel-modules-extra. The
+  # repositories carry it only for the newest kernel, so on a host that
+  # hasn't booted that kernel yet this installs it with the newest kernel.
   step "kernel_modules" {
     command {
-      command = "dnf -y install \"kernel-modules-extra-$(uname -r)\""
+      command = "dnf -y install \"kernel-modules-extra-$(uname -r)\" || dnf -y install \"kernel-modules-extra-${local.newest_extra}\""
+      unless  = "rpm -q \"kernel-modules-extra-$(uname -r)\" || rpm -q \"kernel-modules-extra-${local.newest_kernel}\""
+    }
+  }
+
+  # The modules load only in the kernel they were built for. Prints the
+  # newest kernel, so a newer one reboots again.
+  probe "kernel" {
+    command = "echo \"${local.newest_kernel}\"; rpm -q \"kernel-modules-extra-$(uname -r)\" >/dev/null"
+  }
+
+  step "kernel_reboot" {
+    when    = var.reboot_for_kernel
+    only_if = data.conn3x_command.microshift__kernel[each.key].exit_code != 0
+    reboot {
+      triggers = { kernel = trimspace(data.conn3x_command.microshift__kernel[each.key].stdout) }
+      timeout  = "15m"
+    }
+  }
+
+  # Without reboot_for_kernel, or if the host came back on another kernel,
+  # stop here rather than reboot someone's host unasked.
+  step "kernel_running" {
+    command {
+      command = "echo \"This host runs kernel $(uname -r), and the modules MicroShift needs are installed for ${local.newest_kernel}. Reboot into ${local.newest_kernel}, then apply again, or set reboot_for_kernel = true to have the circuit reboot it.\" >&2; exit 1"
       unless  = "rpm -q \"kernel-modules-extra-$(uname -r)\""
     }
   }
