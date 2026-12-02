@@ -26,6 +26,8 @@ locals {
   rpm_dir    = "${local.dir}/rpms-${substr(var.release.sha256, 0, 12)}"
   kubeconfig = "/var/lib/microshift/resources/kubeadmin/kubeconfig"
   packages   = sha256(jsonencode([var.release, var.dependency_rpms]))
+  # A file in dependency_rpms stands in for the repository's build.
+  openshift_packages = [for p in ["cri-o", "cri-tools", "openshift-clients", "runc"] : p if !contains(keys(var.dependency_rpms), p)]
 
   # The newest kernel installed, and the newest kernel-modules-extra the
   # repositories offer, as uname -r prints a version.
@@ -138,6 +140,18 @@ circuit "microshift" {
     }
   }
 
+  # cri-o, cri-tools, runc and oc built for OpenShift 4.20. The mirror keeps
+  # only the newest build of each, so a pinned file URL soon answers 404.
+  # As a repository, dnf takes whichever 4.20 build is there and checks it
+  # against Red Hat's release key.
+  step "openshift_repo" {
+    repository {
+      name = "openshift-4.20-dependencies"
+      url  = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta"
+      key  = file("${path.module}/files/RPM-GPG-KEY-redhat-release.asc")
+    }
+  }
+
   step "deps" {
     for_each = var.dependency_rpms
     download {
@@ -147,12 +161,14 @@ circuit "microshift" {
     }
   }
 
-  # The release tarball and the dependency RPMs are unsigned, so their
-  # checksums above are what vouches for them. Runs again when either
-  # changes; dnf leaves packages that are already installed alone.
+  # The release tarball and the RPMs in dependency_rpms are unsigned, so
+  # their checksums above are what vouches for them. Runs again when either
+  # changes; dnf leaves packages that are already installed alone. One
+  # transaction, because cri-o needs containernetworking-plugins, which
+  # only the downloaded file provides.
   step "packages" {
     command {
-      command  = "dnf -y install --setopt=install_weak_deps=False --repofrompath=microshift-local,file://${local.rpm_dir} --setopt=microshift-local.gpgcheck=0 ${join(" ", [for k in keys(var.dependency_rpms) : "${local.dir}/deps/${k}.rpm"])} microshift-${var.release.tag} microshift-kindnet-${var.release.tag}"
+      command  = "dnf -y install --setopt=install_weak_deps=False --repofrompath=microshift-local,file://${local.rpm_dir} --setopt=microshift-local.gpgcheck=0 ${join(" ", [for k in keys(var.dependency_rpms) : "${local.dir}/deps/${k}.rpm"])} ${join(" ", local.openshift_packages)} microshift-${var.release.tag} microshift-kindnet-${var.release.tag}"
       triggers = { packages = local.packages }
     }
   }

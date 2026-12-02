@@ -57,28 +57,12 @@ variable "dependency_rpms" {
     sha256 = string
   }))
   default = {
-    cri-o = {
-      url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/cri-o-1.33.13-13.rhaos4.20.gitf4420e5.el9.x86_64.rpm"
-      sha256 = "e3711403ec8ee7a40c6a019974a5b189af24b1bc3bca6f6cc9a471e7159c5dd8"
-    }
-    cri-tools = {
-      url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/cri-tools-1.33.0-7.el9.x86_64.rpm"
-      sha256 = "c75d5181ba107874f3748451d9648b3922eeab4911a47ee921edac125909e967"
-    }
-    openshift-clients = {
-      url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/openshift-clients-4.20.0-202611242127.p2.gef515cf.assembly.stream.el9.x86_64.rpm"
-      sha256 = "04b53b171df5b5788205d4f0d206117325b2046814a3df4b9997fd1eada3b936"
-    }
-    runc = {
-      url    = "https://mirror.openshift.com/pub/openshift-v4/x86_64/dependencies/rpms/4.20-el9-beta/runc-1.2.9-4.rhaos4.20.el9.x86_64.rpm"
-      sha256 = "96ebd3978e208696d089fd22ab64c4ee047dbfdc150e2ec5d103141117f07c3e"
-    }
     containernetworking-plugins = {
       url    = "https://kojihub.stream.centos.org/kojifiles/packages/containernetworking-plugins/1.9.1/2.el9/x86_64/containernetworking-plugins-1.9.1-2.el9.x86_64.rpm"
       sha256 = "0262866f7c1556dfa5be4a752e041df9758f87001e6ceb16477a6408c9d606df"
     }
   }
-  description = "RPMs MicroShift needs that Rocky Linux 10 doesn't ship, by name: each one's URL and SHA-256. The defaults match the default release."
+  description = "RPMs to install by URL alongside MicroShift, by name: each one's URL and SHA-256. cri-o, cri-tools, runc and oc come from OpenShift's signed repository; an entry here for one of them installs that file instead. The default matches the default release."
 
   validation {
     condition     = alltrue([for k, r in var.dependency_rpms : can(regex("^[a-z0-9][a-z0-9._+-]*$", k)) && can(regex("^https://.+\\.rpm$", r.url)) && can(regex("^[0-9a-f]{64}$", r.sha256))])
