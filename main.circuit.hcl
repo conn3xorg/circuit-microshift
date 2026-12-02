@@ -27,6 +27,11 @@ locals {
   kubeconfig = "/var/lib/microshift/resources/kubeadmin/kubeconfig"
   packages   = sha256(jsonencode([var.release, var.dependency_rpms]))
 
+  # The newest kernel installed, and the newest kernel-modules-extra the
+  # repositories offer, as uname -r prints a version.
+  newest_kernel = "$(rpm -q --qf '%%{VERSION}-%%{RELEASE}.%%{ARCH}\\n' kernel-core | sort -V | tail -n1)"
+  newest_extra  = "$(dnf -q repoquery --latest-limit=1 --arch=\"$(uname -m)\" --qf '%%{version}-%%{release}.%%{arch}\\n' kernel-modules-extra)"
+
   fw_rules = "--zone=trusted --query-source=10.42.0.0/16 && firewall-cmd %s --zone=trusted --query-source=169.254.169.1 && firewall-cmd %s --zone=public --query-port=6443/tcp"
   fw_check = "firewall-cmd ${format(local.fw_rules, "", "")} && firewall-cmd --permanent ${format(local.fw_rules, "--permanent", "--permanent")}"
 }
@@ -54,10 +59,36 @@ circuit "microshift" {
   }
 
   # Cloud images often ship only kernel-modules-core. kube-proxy needs
-  # xt_conntrack and xt_comment, which are in kernel-modules-extra.
+  # xt_conntrack and xt_comment, which are in kernel-modules-extra. The
+  # repositories carry it only for the newest kernel, so on a host that
+  # hasn't booted that kernel yet this installs it with the newest kernel.
   step "kernel_modules" {
     command {
-      command = "dnf -y install \"kernel-modules-extra-$(uname -r)\""
+      command = "dnf -y install \"kernel-modules-extra-$(uname -r)\" || dnf -y install \"kernel-modules-extra-${local.newest_extra}\""
+      unless  = "rpm -q \"kernel-modules-extra-$(uname -r)\" || rpm -q \"kernel-modules-extra-${local.newest_kernel}\""
+    }
+  }
+
+  # The modules load only in the kernel they were built for. Prints the
+  # newest kernel, so a newer one reboots again.
+  probe "kernel" {
+    command = "echo \"${local.newest_kernel}\"; rpm -q \"kernel-modules-extra-$(uname -r)\" >/dev/null"
+  }
+
+  step "kernel_reboot" {
+    when    = var.reboot_for_kernel
+    only_if = data.conn3x_command.microshift__kernel[each.key].exit_code != 0
+    reboot {
+      triggers = { kernel = trimspace(data.conn3x_command.microshift__kernel[each.key].stdout) }
+      timeout  = "15m"
+    }
+  }
+
+  # Without reboot_for_kernel, or if the host came back on another kernel,
+  # stop here rather than reboot someone's host unasked.
+  step "kernel_running" {
+    command {
+      command = "echo \"This host runs kernel $(uname -r), and the modules MicroShift needs are installed for ${local.newest_kernel}. Reboot into ${local.newest_kernel}, then apply again, or set reboot_for_kernel = true to have the circuit reboot it.\" >&2; exit 1"
       unless  = "rpm -q \"kernel-modules-extra-$(uname -r)\""
     }
   }
@@ -123,6 +154,71 @@ circuit "microshift" {
     command {
       command  = "dnf -y install --setopt=install_weak_deps=False --repofrompath=microshift-local,file://${local.rpm_dir} --setopt=microshift-local.gpgcheck=0 ${join(" ", [for k in keys(var.dependency_rpms) : "${local.dir}/deps/${k}.rpm"])} microshift-${var.release.tag} microshift-kindnet-${var.release.tag}"
       triggers = { packages = local.packages }
+    }
+  }
+
+  # cri-o's storage library needs runroot and graphroot set, and Rocky
+  # Linux 10's /usr/share/containers/storage.conf leaves them to newer
+  # defaults, so cri-o exits with "runroot must be set". cri-o gets a file
+  # of its own with podman's root defaults, which leaves podman alone.
+  step "crio_storage" {
+    file {
+      path    = "/etc/crio/storage.conf"
+      content = <<-EOT
+        [storage]
+        driver = "overlay"
+        runroot = "/run/containers/storage"
+        graphroot = "/var/lib/containers/storage"
+
+        [storage.options.overlay]
+        mountopt = "nodev"
+      EOT
+    }
+  }
+
+  # The same release moved policy.json to /usr/share/containers, where
+  # this cri-o doesn't look, so every pod sandbox failed to start.
+  step "crio_conf_dir" {
+    directory {
+      path = "/etc/crio/crio.conf.d"
+    }
+  }
+
+  step "crio_policy" {
+    file {
+      path    = "/etc/crio/crio.conf.d/90-conn3x-policy.conf"
+      content = "[crio.image]\nsignature_policy = \"/usr/share/containers/policy.json\"\n"
+    }
+  }
+
+  step "crio_dropin_dir" {
+    directory {
+      path = "/etc/systemd/system/crio.service.d"
+    }
+  }
+
+  step "crio_dropin" {
+    file {
+      path    = "/etc/systemd/system/crio.service.d/conn3x-storage.conf"
+      content = "[Service]\nEnvironment=CONTAINERS_STORAGE_CONF=/etc/crio/storage.conf\n"
+    }
+  }
+
+  step "crio_reload" {
+    service_action {
+      action   = "daemon-reload"
+      triggers = { dropin = conn3x_file.microshift__crio_dropin[each.key].revision }
+    }
+  }
+
+  step "crio_restart" {
+    service_action {
+      name = "crio"
+      triggers = {
+        storage = conn3x_file.microshift__crio_storage[each.key].revision
+        policy  = conn3x_file.microshift__crio_policy[each.key].revision
+        dropin  = conn3x_file.microshift__crio_dropin[each.key].revision
+      }
     }
   }
 

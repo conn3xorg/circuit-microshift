@@ -65,10 +65,21 @@ jobs:
       - name: Start the Rocky Linux 10 VM
         working-directory: examples/local
         run: ./up.sh
-      - name: Apply, then plan again with no changes
+      # The image's kernel is older than the one Rocky's repositories carry
+      # kernel-modules-extra for. Left to the default, the apply stops and
+      # says to reboot; with reboot_for_kernel, it reboots and carries on.
+      - name: Apply without reboot_for_kernel, which stops and says to reboot
         working-directory: examples/local
         run: |
           conn3x init
+          if conn3x apply -auto-approve -no-color -var reboot_for_kernel=false > apply.log 2>&1; then
+            cat apply.log; echo "The apply should have stopped at the kernel." >&2; exit 1
+          fi
+          cat apply.log
+          grep -Eq '^This host runs kernel [0-9].* Reboot into [0-9].*, then apply again' apply.log
+      - name: Apply, then plan again with no changes
+        working-directory: examples/local
+        run: |
           conn3x apply -auto-approve
           conn3x plan -detailed-exitcode
       # An app with a Service and a Route, reached from the runner through
@@ -108,7 +119,7 @@ jobs:
         working-directory: examples/local
         run: |
           tail -n 100 serial.log || true
-          ssh -o UserKnownHostsFile=known_hosts -i id_ed25519 -p 2222 root@127.0.0.1 'journalctl -b --no-pager -u microshift | tail -n 100; KUBECONFIG=/var/lib/microshift/resources/kubeadmin/kubeconfig oc get pods -A' || true
+          ssh -o UserKnownHostsFile=known_hosts -i id_ed25519 -p 2222 root@127.0.0.1 'systemctl status --no-pager crio; journalctl -b --no-pager -u crio | tail -n 40; journalctl -b --no-pager -u microshift -u microshift-etcd.scope | grep -v -e addrConn.createTransport -e memcache.go | tail -n 300; KUBECONFIG=/var/lib/microshift/resources/kubeadmin/kubeconfig oc get pods -A' || true
       - name: Clean up
         if: always()
         working-directory: examples/local
